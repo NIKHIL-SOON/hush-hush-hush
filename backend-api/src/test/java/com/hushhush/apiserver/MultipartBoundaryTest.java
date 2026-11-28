@@ -59,7 +59,11 @@ class MultipartBoundaryTest {
         // any field name works; a stray text field is ignored and does not change the result
         var r2 = post(multipart("anything", n + ".xlsx", book(n), "please focus on deviations"), "multipart/form-data; boundary=" + B);
         assertEquals(200, r2.statusCode(), r2.body());
-        assertEquals(j, Api.JSON.readTree(r2.body()), "extra text field must not change the result");
+        JsonNode j2 = Api.JSON.readTree(r2.body());
+        // a context field adds only the insight object (gates closed here) and does not change the analysis
+        assertEquals("NOT_ATTEMPTED", j2.get("insight").get("status").asText());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) j2).remove("insight");
+        assertEquals(j, j2, "context field must not change the analysis");
     }
 
     @Test void boundaries() throws Exception {
