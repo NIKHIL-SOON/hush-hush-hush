@@ -3,6 +3,7 @@ package com.hushhush.regression.support;
 import com.hushhush.model.CaseRow;
 import com.hushhush.model.EventRow;
 import com.hushhush.model.RawWorkbook;
+import com.hushhush.model.SopRow;
 import com.hushhush.model.SourceRef;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -34,5 +35,13 @@ public final class Rows {
 
     public static List<EventRow> list(EventRow... e) {
         return new ArrayList<>(List.of(e));
+    }
+
+    public static SopRow sop(String route, int seq, String activity, String control, int row) {
+        return new SopRow(route, seq, activity, control, new SourceRef("SOP", row));
+    }
+
+    public static RawWorkbook wb(String name, List<CaseRow> cases, List<EventRow> events, List<SopRow> sop) {
+        return new RawWorkbook(name, List.of(), List.of(), cases, events, sop, List.of());
     }
 }
