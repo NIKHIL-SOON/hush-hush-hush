@@ -13,7 +13,6 @@ const NAV_ITEMS = [
     icon: LayoutDashboard,
     label: "Dashboard",
     path: "/dashboard",
-    badge: "Soon",
   },
 ];
 

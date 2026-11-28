@@ -3,9 +3,11 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { DiscoverPage } from "@/pages/DiscoverPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { AnalysisProvider } from "@/context/AnalysisContext";
 
 export default function App() {
   return (
+    <AnalysisProvider>
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
@@ -16,5 +18,6 @@ export default function App() {
         </Route>
       </Routes>
     </BrowserRouter>
+    </AnalysisProvider>
   );
 }

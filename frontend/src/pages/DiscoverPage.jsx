@@ -6,17 +6,32 @@ import { explainFinding } from "@/api/explain";
 import { askQuestion } from "@/api/query";
 import { buildAutoReview } from "@/lib/review";
 import { validateWorkbookFile } from "@/lib/fileValidation";
+import { useAnalysis } from "@/context/AnalysisContext";
+import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
+
+const WELCOME = [{ id: "welcome", kind: "assistant-welcome" }];
+
+function restoredMessages(run) {
+  if (!run?.result) return WELCOME;
+  return [
+    {
+      id: "restored-review",
+      kind: "assistant-review",
+      result: run.result,
+      review: buildAutoReview(run.result),
+    },
+  ];
+}
 
 export function DiscoverPage() {
-  const [messages, setMessages] = useState([
-    {
-      id: "welcome",
-      kind: "assistant-welcome",
-    },
-  ]);
+  const { run, setRun, clearRun } = useAnalysis();
+  const [messages, setMessages] = useState(() => restoredMessages(run));
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [lastRun, setLastRun] = useState(null);
+  const lastRun = run?.result
+    ? { runId: run.result.runId, sourceName: run.result.sourceName }
+    : null;
   const [explanations, setExplanations] = useState({});
 
   const hiddenInputRef = useRef(null);
@@ -93,7 +108,7 @@ export function DiscoverPage() {
         runId: data.runId,
         sourceName: data.sourceName,
       };
-      setLastRun(runInfo);
+      setRun(data, targetFile.name);
 
       setMessages((prev) =>
         prev.map((msg) =>
@@ -298,8 +313,23 @@ export function DiscoverPage() {
     }
   };
 
+  const handleNewAnalysis = () => {
+    clearRun();
+    setMessages(WELCOME);
+    setFile(null);
+    setExplanations({});
+  };
+
   return (
     <div className="flex flex-col h-screen max-h-screen">
+      {run?.result && (
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2 border-b border-neutral-200 bg-white">
+          <p className="text-xs text-slate-500 truncate">Current analysis: {run.fileName}</p>
+          <Button variant="outline" size="sm" onClick={handleNewAnalysis} disabled={loading} className="gap-1.5 text-xs">
+            <Plus className="w-3.5 h-3.5" /> New analysis
+          </Button>
+        </div>
+      )}
       {/* Hidden global input for drag-and-drop / welcome clicks */}
       <input
         ref={hiddenInputRef}
