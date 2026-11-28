@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { VerdictBadge } from "./VerdictBadge";
 import { formatTimestamp, renderValue } from "@/lib/formatters";
 
 export function CasesTable({ cases = [] }) {
@@ -59,6 +60,14 @@ export function CasesTable({ cases = [] }) {
         accessorKey: "status",
         header: "Status",
         cell: (info) => renderValue(info.getValue()),
+      },
+      {
+        accessorKey: "conformanceVerdict",
+        header: "Conformance",
+        cell: (info) => {
+          const val = info.getValue();
+          return val ? <VerdictBadge verdict={val} /> : "-";
+        },
       },
       {
         accessorKey: "routeAuthorization",

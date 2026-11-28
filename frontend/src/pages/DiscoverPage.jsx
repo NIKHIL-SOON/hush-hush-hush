@@ -1,94 +1,213 @@
-import React, { useState } from "react";
-import { UploadCard } from "@/components/discover/UploadCard";
-import { SummaryCards } from "@/components/discover/SummaryCards";
-import { FindingsList } from "@/components/discover/FindingsList";
-import { CasesTable } from "@/components/discover/CasesTable";
+import React, { useRef, useState } from "react";
+import { ChatThread } from "@/components/chat/ChatThread";
+import { ChatComposer } from "@/components/chat/ChatComposer";
 import { analyzeWorkbook } from "@/api/analysis";
+import { explainFinding } from "@/api/explain";
+import { buildAutoReview } from "@/lib/review";
 
 export function DiscoverPage() {
+  const [messages, setMessages] = useState([
+    {
+      id: "welcome",
+      kind: "assistant-welcome",
+    },
+  ]);
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [result, setResult] = useState(null);
+  const [explanations, setExplanations] = useState({});
+
+  const hiddenInputRef = useRef(null);
 
   const handleFileSelect = (selectedFile) => {
     setFile(selectedFile);
-    setError(null);
-    setResult(null);
   };
 
   const handleFileRemove = () => {
     setFile(null);
-    setError(null);
-    setResult(null);
   };
 
-  const handleErrorDismiss = () => {
-    setError(null);
+  const handleFileDrop = (droppedFile) => {
+    if (!droppedFile) return;
+    const fileName = droppedFile.name.toLowerCase();
+    if (!fileName.endsWith(".xlsx")) {
+      return;
+    }
+    if (droppedFile.size > 10 * 1024 * 1024) {
+      return;
+    }
+    setFile(droppedFile);
   };
 
-  const handleAnalyze = async () => {
-    if (!file) return;
+  const handleOpenGlobalFilePicker = () => {
+    if (hiddenInputRef.current) {
+      hiddenInputRef.current.value = "";
+      hiddenInputRef.current.click();
+    }
+  };
+
+  const handleAnalyze = async (fileToAnalyze) => {
+    const targetFile = fileToAnalyze || file;
+    if (!targetFile || loading) return;
 
     setLoading(true);
-    setError(null);
+
+    const userMsgId = `user-${Date.now()}`;
+    const typingMsgId = `typing-${Date.now()}`;
+
+    // Append user file message and typing indicator
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: userMsgId,
+        kind: "user-file",
+        file: targetFile,
+      },
+      {
+        id: typingMsgId,
+        kind: "assistant-typing",
+        file: targetFile,
+      },
+    ]);
+
+    // Clear composer attached file
+    setFile(null);
 
     try {
-      const data = await analyzeWorkbook(file);
-      setResult(data);
+      const data = await analyzeWorkbook(targetFile);
+      const review = buildAutoReview(data);
+
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === typingMsgId
+            ? {
+                id: `review-${Date.now()}`,
+                kind: "assistant-review",
+                result: data,
+                review,
+                file: targetFile,
+              }
+            : msg
+        )
+      );
     } catch (err) {
-      setError({
-        code: err.code || "REQUEST_FAILED",
-        message: err.message || "Failed to analyze workbook.",
-      });
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === typingMsgId
+            ? {
+                id: `error-${Date.now()}`,
+                kind: "assistant-error",
+                error: {
+                  code: err.code || "REQUEST_FAILED",
+                  message: err.message || "Failed to analyze workbook.",
+                },
+                file: targetFile,
+              }
+            : msg
+        )
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const handleRetry = (retryFile) => {
+    if (retryFile) {
+      handleAnalyze(retryFile);
+    }
+  };
+
+  const handleExplain = async (finding, result) => {
+    if (!finding?.findingId || !result?.runId) return;
+
+    const findingId = finding.findingId;
+
+    // Cache per findingId so repeated clicks do not re-call the API
+    if (
+      explanations[findingId]?.loading ||
+      explanations[findingId]?.status ||
+      explanations[findingId]?.error
+    ) {
+      return;
+    }
+
+    setExplanations((prev) => ({
+      ...prev,
+      [findingId]: {
+        loading: true,
+      },
+    }));
+
+    try {
+      const response = await explainFinding({
+        runId: result.runId,
+        findingId,
+        sourceName: result.sourceName,
+        allowAi: true,
+      });
+
+      setExplanations((prev) => ({
+        ...prev,
+        [findingId]: {
+          loading: false,
+          status: response.status,
+          reason: response.reason,
+          explanation: response.explanation,
+          deterministicExplanation:
+            response.deterministicExplanation ||
+            result.explanations?.[findingId] ||
+            null,
+        },
+      }));
+    } catch (err) {
+      setExplanations((prev) => ({
+        ...prev,
+        [findingId]: {
+          loading: false,
+          error: {
+            code: err.code || "EXPLAIN_FAILED",
+            message: err.message || "Failed to retrieve explanation.",
+          },
+          deterministicExplanation: result.explanations?.[findingId] || null,
+        },
+      }));
+    }
+  };
+
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-8">
-      {/* Upload Zone & Status Card */}
-      <section>
-        <UploadCard
+    <div className="flex flex-col h-screen max-h-screen">
+      {/* Hidden global input for drag-and-drop / welcome clicks */}
+      <input
+        ref={hiddenInputRef}
+        type="file"
+        accept=".xlsx"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleFileDrop(e.target.files[0]);
+          }
+        }}
+        className="hidden"
+      />
+
+      {/* Main chat messages container */}
+      <ChatThread
+        messages={messages}
+        onFileDrop={handleFileDrop}
+        onFilePickerOpen={handleOpenGlobalFilePicker}
+        onRetry={handleRetry}
+        onExplain={handleExplain}
+        explanations={explanations}
+      />
+
+      {/* Composer pinned at the bottom */}
+      <div className="shrink-0 bg-neutral-50/80 backdrop-blur-xs border-t border-neutral-200/50 pt-2">
+        <ChatComposer
           file={file}
           onFileSelect={handleFileSelect}
           onFileRemove={handleFileRemove}
-          onAnalyze={handleAnalyze}
+          onSend={() => handleAnalyze(file)}
           loading={loading}
-          error={error}
-          onErrorDismiss={handleErrorDismiss}
         />
-      </section>
-
-      {/* Phase 5: Success Results */}
-      {result && !loading && (
-        <section className="space-y-6 pt-4 border-t border-neutral-200">
-          {/* a. Header row: sourceName, plus first 12 characters of runId in muted text */}
-          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-2">
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              {result.sourceName || "Workbook Analysis"}
-            </h2>
-            {result.runId && (
-              <p className="text-xs font-mono text-slate-400">
-                Run ID: {result.runId.slice(0, 12)}
-              </p>
-            )}
-          </div>
-
-          {/* b. Summary cards: Total cases, Completed, Open, Findings */}
-          <SummaryCards
-            summary={result.summary}
-            findingsCount={result.findings?.length ?? 0}
-          />
-
-          {/* c. Findings section */}
-          <FindingsList findings={result.findings} />
-
-          {/* d. Cases table */}
-          <CasesTable cases={result.cases} />
-        </section>
-      )}
+      </div>
     </div>
   );
 }
