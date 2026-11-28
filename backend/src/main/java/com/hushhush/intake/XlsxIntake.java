@@ -10,6 +10,7 @@ import com.hushhush.model.RawWorkbook;
 import com.hushhush.model.ReadmeRow;
 import com.hushhush.model.Severity;
 import com.hushhush.model.SopRow;
+import com.hushhush.model.SheetStats;
 import com.hushhush.model.SourceRef;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
@@ -25,6 +26,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -86,6 +89,7 @@ public final class XlsxIntake {
         if (bytes.length > limits.maxFileBytes()) {
             throw new IntakeException("FILE_TOO_LARGE", "File is larger than the limit of " + limits.maxFileBytes() + " bytes");
         }
+        String sha256 = sha256Hex(bytes);
         Workbook wb;
         try {
             wb = new XSSFWorkbook(new ByteArrayInputStream(bytes));
@@ -94,19 +98,40 @@ public final class XlsxIntake {
             throw new IntakeException("NOT_XLSX", "File could not be opened as an .xlsx workbook (" + e.getClass().getSimpleName() + ")");
         }
         try (wb) {
-            return new Reader(wb, sourceName, limits).run();
+            return new Reader(wb, sourceName, limits).run(sha256);
         }
     }
 
     // ------------------------------------------------------------------------------------------
 
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder sb = new StringBuilder(d.length * 2);
+            for (byte b : d) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required on every Java platform", e);
+        }
+    }
+
     private static final class Table {
+        final String name;
         final Sheet sheet;
         final Map<String, Integer> cols;
+        final List<String> ignored;
+        final boolean hidden;
+        final List<Integer> blankRefs = new ArrayList<>();
+        int dataRowsRead;
 
-        Table(Sheet sheet, Map<String, Integer> cols) {
+        Table(String name, Sheet sheet, Map<String, Integer> cols, List<String> ignored, boolean hidden) {
+            this.name = name;
             this.sheet = sheet;
             this.cols = cols;
+            this.ignored = ignored;
+            this.hidden = hidden;
         }
     }
 
@@ -124,7 +149,7 @@ public final class XlsxIntake {
             this.limits = limits;
         }
 
-        IntakeResult run() throws IntakeException {
+        IntakeResult run(String sha256) throws IntakeException {
             Table casesT = open(SHEET_CASES, List.of("case_id", "opened_at", "status", "route_authorization"),
                     List.of("priority", "complexity", "channel", "site"), true);
             Table eventsT = open(SHEET_EVENTS, List.of("event_id", "case_id", "activity", "lifecycle", "timestamp", "step_instance"),
@@ -139,22 +164,64 @@ public final class XlsxIntake {
             List<SopRow> sop = readSop(sopT);
             List<Employee> employees = empT == null ? List.of() : readEmployees(empT);
             List<PolicyRow> policies = polT == null ? List.of() : readPolicies(polT);
-            List<ReadmeRow> readme = readmeSheet == null ? List.of() : readReadme(readmeSheet);
+            Table readmeTable = readmeSheet == null ? null : new Table(SHEET_README, readmeSheet, Map.of(), List.of(),
+                    isHidden(readmeSheet));
+            List<ReadmeRow> readme = readmeSheet == null ? List.of() : readReadme(readmeTable);
+            if (readmeTable != null && readmeTable.dataRowsRead == 0 && readmeTable.blankRefs.isEmpty()
+                    && readmeSheet.getLastRowNum() + 1 > limits.maxRowsPerSheet()) {
+                readmeTable = null; // not read at all: no stats (README_SKIPPED was reported)
+            }
 
             crossChecks(cases, events, employees, empT != null);
             RawWorkbook raw = new RawWorkbook(sourceName, readme, employees, cases, events, sop, policies);
-            return new IntakeResult(raw, List.copyOf(issues), Map.copyOf(blanks));
+            List<SheetStats> stats = new ArrayList<>();
+            for (Table t : new Table[] {readmeTable, casesT, eventsT, sopT, empT, polT}) {
+                if (t != null) {
+                    stats.add(statsFor(t));
+                }
+            }
+            return new IntakeResult(raw, List.copyOf(issues), Map.copyOf(blanks), List.copyOf(stats), sha256);
+        }
+
+        private boolean isHidden(Sheet sheet) {
+            int i = wb.getSheetIndex(sheet);
+            return i >= 0 && (wb.isSheetHidden(i) || wb.isSheetVeryHidden(i));
+        }
+
+        /** Row accounting for one sheet. rowsWithIssues counts distinct data rows carrying at least one issue. */
+        private SheetStats statsFor(Table t) {
+            Set<Integer> rowsWithIssues = new HashSet<>();
+            for (IntakeIssue i : issues) {
+                if (i.ref() != null && t.name.equals(i.ref().sheet())) {
+                    rowsWithIssues.add(i.ref().row());
+                }
+            }
+            int headerRow = t.cols.isEmpty() ? 0 : t.sheet.getFirstRowNum() + 1;
+            return new SheetStats(t.name, headerRow, t.dataRowsRead, t.blankRefs, rowsWithIssues.size(), t.ignored, t.hidden);
         }
 
         // ---- sheets and headers ----
 
         private Sheet findSheet(String name) {
+            Sheet found = null;
+            int matches = 0;
             for (int i = 0; i < wb.getNumberOfSheets(); i++) {
                 if (wb.getSheetName(i).trim().equalsIgnoreCase(name)) {
-                    return wb.getSheetAt(i);
+                    matches++;
+                    if (found == null) {
+                        found = wb.getSheetAt(i);
+                        if (wb.isSheetHidden(i) || wb.isSheetVeryHidden(i)) {
+                            issues.add(new IntakeIssue(Severity.WARNING, "HIDDEN_SHEET", null, null,
+                                    "Sheet '" + name + "' is hidden; it was read anyway"));
+                        }
+                    }
                 }
             }
-            return null;
+            if (matches > 1) {
+                issues.add(new IntakeIssue(Severity.WARNING, "DUPLICATE_SHEET_NAME", null, null,
+                        matches + " sheets match '" + name + "'; only the first was read"));
+            }
+            return found;
         }
 
         private Table open(String name, List<String> required, List<String> optional, boolean mandatory) throws IntakeException {
@@ -200,13 +267,22 @@ public final class XlsxIntake {
             if (!missing.isEmpty()) {
                 throw new IntakeException("MISSING_COLUMN", "Sheet '" + name + "' lacks required column(s): " + String.join(", ", missing));
             }
+            List<String> ignored = new ArrayList<>();
+            for (String present : cols.keySet()) {
+                if (!required.contains(present) && !optional.contains(present)) {
+                    ignored.add(present);
+                    issues.add(new IntakeIssue(Severity.INFO, "UNMAPPED_COLUMN", null, present,
+                            "Column '" + present + "' in sheet '" + name + "' is not used by intake"));
+                }
+            }
+            java.util.Collections.sort(ignored);
             for (String o : optional) {
                 if (!cols.containsKey(o)) {
                     issues.add(new IntakeIssue(Severity.WARNING, "MISSING_OPTIONAL_COLUMN", null, o,
                             "Optional column '" + o + "' not found in sheet '" + name + "'"));
                 }
             }
-            return new Table(sheet, cols);
+            return new Table(name, sheet, cols, ignored, isHidden(sheet));
         }
 
         // ---- cell helpers ----
@@ -290,9 +366,9 @@ public final class XlsxIntake {
                         return (int) d;
                     }
                 } else {
-                    return Integer.valueOf(raw);
+                    return new java.math.BigDecimal(raw).intValueExact();
                 }
-            } catch (NumberFormatException ignored) {
+            } catch (NumberFormatException | ArithmeticException ignored) {
                 // fall through to the issue below
             }
             issues.add(new IntakeIssue(Severity.ERROR, "BAD_INTEGER", ref(sheet, row), col,
@@ -317,11 +393,38 @@ public final class XlsxIntake {
                 Row row = t.sheet.getRow(i);
                 if (row == null || isBlank(row)) {
                     blanks.merge(sheetName, 1, Integer::sum);
+                    t.blankRefs.add(i + 1);
                 } else {
+                    scanRow(row, sheetName);
                     rows.add(row);
+                    t.dataRowsRead++;
                 }
             }
             return rows;
+        }
+
+        /** Flags rows and cells whose content may not be what the sheet shows. The row is still kept. */
+        private void scanRow(Row row, String sheetName) {
+            SourceRef r = ref(sheetName, row);
+            if (row.getZeroHeight()) {
+                issues.add(new IntakeIssue(Severity.WARNING, "HIDDEN_ROW", r, null, "Row is hidden; it was read anyway"));
+            }
+            for (int c = 0; c < row.getLastCellNum(); c++) {
+                Cell cell = row.getCell(c);
+                if (cell == null) {
+                    continue;
+                }
+                CellType t = cell.getCellType();
+                CellType shown = t == CellType.FORMULA ? cell.getCachedFormulaResultType() : t;
+                if (t == CellType.FORMULA) {
+                    issues.add(new IntakeIssue(Severity.INFO, "FORMULA_CELL", r, "col " + (c + 1),
+                            "Cell holds a formula; its saved value was read, not recalculated"));
+                }
+                if (shown == CellType.ERROR) {
+                    issues.add(new IntakeIssue(Severity.WARNING, "ERROR_CELL", r, "col " + (c + 1),
+                            "Cell holds an Excel error value"));
+                }
+            }
         }
 
         private void duplicate(Map<String, SourceRef> seen, String id, SourceRef ref, String code, String col) {
@@ -364,6 +467,10 @@ public final class XlsxIntake {
                 Stamp ts = timestamp(row, t, SHEET_EVENTS, "timestamp");
                 Integer step = integer(row, t, SHEET_EVENTS, "step_instance");
                 SourceRef ref = ref(SHEET_EVENTS, row);
+                if (step != null && step < 1) {
+                    issues.add(new IntakeIssue(Severity.WARNING, "STEP_INSTANCE_NOT_POSITIVE", ref, "step_instance",
+                            "step_instance " + step + " is below 1"));
+                }
                 duplicate(seen, eventId, ref, "DUPLICATE_EVENT_ID", "event_id");
                 if (lifecycle != null && !lifecycle.equalsIgnoreCase("Start") && !lifecycle.equalsIgnoreCase("Complete")) {
                     issues.add(new IntakeIssue(Severity.ERROR, "UNKNOWN_LIFECYCLE", ref, "lifecycle",
@@ -406,20 +513,24 @@ public final class XlsxIntake {
             return out;
         }
 
-        private List<ReadmeRow> readReadme(Sheet sheet) {
+        private List<ReadmeRow> readReadme(Table t) {
+            Sheet sheet = t.sheet;
             List<ReadmeRow> out = new ArrayList<>();
             if (sheet.getLastRowNum() + 1 > limits.maxRowsPerSheet()) {
+                issues.add(new IntakeIssue(Severity.WARNING, "README_SKIPPED", null, null,
+                        "Readme sheet has more than " + limits.maxRowsPerSheet() + " rows and was not read"));
                 return out;
             }
             for (int i = sheet.getFirstRowNum(); i <= sheet.getLastRowNum(); i++) {
                 Row row = sheet.getRow(i);
-                if (row == null) {
-                    continue;
-                }
-                String a = cellText(row.getCell(0));
-                String b = cellText(row.getCell(1));
+                String a = row == null ? null : cellText(row.getCell(0));
+                String b = row == null ? null : cellText(row.getCell(1));
                 if (a != null || b != null) {
                     out.add(new ReadmeRow(a, b, new SourceRef(SHEET_README, i + 1)));
+                    t.dataRowsRead++;
+                } else {
+                    blanks.merge(SHEET_README, 1, Integer::sum);
+                    t.blankRefs.add(i + 1);
                 }
             }
             return out;
