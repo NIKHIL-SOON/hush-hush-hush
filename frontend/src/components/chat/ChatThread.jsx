@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   UploadCloud,
+  Info,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -88,7 +89,18 @@ export function ChatThread({
           );
         }
 
-        // 2. Assistant Typing / Loading state
+        // 2. User text question message
+        if (msg.kind === "user-text") {
+          return (
+            <div key={msg.id} className="flex justify-end">
+              <div className="px-4 py-3 rounded-2xl rounded-tr-sm bg-blue-600 text-white max-w-lg shadow-xs text-sm leading-relaxed">
+                <p className="whitespace-pre-wrap">{msg.text}</p>
+              </div>
+            </div>
+          );
+        }
+
+        // 3. Assistant Typing / Loading state
         if (msg.kind === "assistant-typing") {
           return (
             <div key={msg.id} className="flex items-start gap-3">
@@ -97,7 +109,7 @@ export function ChatThread({
               </div>
               <div className="flex-1 space-y-3 bg-white p-5 rounded-2xl rounded-tl-sm border border-neutral-200 shadow-xs max-w-2xl">
                 <p className="text-sm text-slate-700 font-medium animate-pulse">
-                  Analysing {msg.file?.name || "workbook"}...
+                  {msg.label || `Analysing ${msg.file?.name || "workbook"}...`}
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                   <Skeleton className="h-16 w-full rounded-lg bg-neutral-100" />
@@ -111,7 +123,53 @@ export function ChatThread({
           );
         }
 
-        // 3. Assistant Error state
+        // 4. Assistant Info notice
+        if (msg.kind === "assistant-info") {
+          return (
+            <div key={msg.id} className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-slate-700 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Info className="w-4 h-4" />
+              </div>
+              <div className="flex-1 bg-white p-4 rounded-2xl rounded-tl-sm border border-neutral-200 shadow-xs max-w-xl space-y-1">
+                {msg.code && (
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    {msg.code}
+                  </p>
+                )}
+                <p className="text-sm text-slate-700 leading-relaxed">{msg.message}</p>
+              </div>
+            </div>
+          );
+        }
+
+        // 5. Assistant Question Answer
+        if (msg.kind === "assistant-answer") {
+          return (
+            <div key={msg.id} className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Activity className="w-4 h-4" />
+              </div>
+              <div className="flex-1 bg-white p-5 rounded-2xl rounded-tl-sm border border-neutral-200 shadow-xs max-w-2xl space-y-3">
+                <div className="border-b border-neutral-100 pb-2">
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Answer
+                  </p>
+                </div>
+                {msg.answerText ? (
+                  <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                    {msg.answerText}
+                  </p>
+                ) : (
+                  <pre className="text-xs font-mono bg-neutral-50 p-3 rounded-md border border-neutral-200 overflow-x-auto text-slate-700">
+                    {JSON.stringify(msg.rawResponse, null, 2)}
+                  </pre>
+                )}
+              </div>
+            </div>
+          );
+        }
+
+        // 6. Assistant Error state
         if (msg.kind === "assistant-error") {
           return (
             <div key={msg.id} className="flex items-start gap-3">
@@ -126,7 +184,7 @@ export function ChatThread({
                     </p>
                     <p className="text-sm text-slate-700">{msg.error.message}</p>
                   </div>
-                  {onRetry && (
+                  {onRetry && msg.file && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -142,7 +200,7 @@ export function ChatThread({
           );
         }
 
-        // 4. Assistant Review state
+        // 7. Assistant Review state
         if (msg.kind === "assistant-review") {
           const isDetailsOpen = expandedDetails.has(msg.id);
           const result = msg.result;
@@ -211,12 +269,13 @@ export function ChatThread({
                         findingsCount={mergedFindings.length}
                       />
 
-                      {/* Findings List with Explain button & explanations support */}
+                      {/* Findings List with Explain button & explanations support, keyed by runId */}
                       <FindingsList
                         findings={mergedFindings}
                         onExplain={(finding) => onExplain(finding, result)}
                         explanations={explanations}
                         initialExplanations={result.explanations || {}}
+                        runId={result.runId}
                       />
 
                       {/* Cases Table with Conformance column */}
@@ -229,7 +288,7 @@ export function ChatThread({
           );
         }
 
-        // 5. Welcome empty state
+        // 8. Welcome empty state
         if (msg.kind === "assistant-welcome") {
           return (
             <div key={msg.id} className="space-y-6">

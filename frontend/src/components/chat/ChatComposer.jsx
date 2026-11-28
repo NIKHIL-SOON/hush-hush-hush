@@ -2,8 +2,7 @@ import React, { useRef, useState } from "react";
 import { Paperclip, Send, X, FileSpreadsheet, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatFileSize } from "@/lib/formatters";
-
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+import { validateWorkbookFile } from "@/lib/fileValidation";
 
 export function ChatComposer({
   file,
@@ -12,6 +11,7 @@ export function ChatComposer({
   onSend,
   loading = false,
 }) {
+  const [text, setText] = useState("");
   const [validationError, setValidationError] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -19,14 +19,9 @@ export function ChatComposer({
     setValidationError(null);
     if (!selectedFile) return;
 
-    const fileName = selectedFile.name.toLowerCase();
-    if (!fileName.endsWith(".xlsx")) {
-      setValidationError("Invalid file type. Only Excel (.xlsx) files are supported.");
-      return;
-    }
-
-    if (selectedFile.size > MAX_FILE_SIZE_BYTES) {
-      setValidationError("File is larger than 10 MB. Maximum allowed size is 10 MB.");
+    const error = validateWorkbookFile(selectedFile);
+    if (error) {
+      setValidationError(error);
       return;
     }
 
@@ -47,9 +42,21 @@ export function ChatComposer({
     }
   };
 
+  const canSend = !loading && (Boolean(file) || Boolean(text.trim()));
+
   const handleSendClick = () => {
-    if (file && !loading) {
-      onSend();
+    if (!canSend) return;
+
+    const trimmedText = text.trim();
+    onSend({ file, text: trimmedText });
+    setText("");
+    setValidationError(null);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSendClick();
     }
   };
 
@@ -121,23 +128,25 @@ export function ChatComposer({
             <Paperclip className="w-4 h-4" />
           </Button>
 
-          {/* Disabled text input */}
+          {/* Enabled text input */}
           <input
             type="text"
-            disabled
-            value=""
-            placeholder="Ask a question... (coming soon)"
-            className="flex-1 bg-transparent text-sm text-slate-400 placeholder:text-slate-400 cursor-not-allowed outline-none px-2"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask about the workbook..."
+            disabled={loading}
+            className="flex-1 bg-transparent text-sm text-slate-800 placeholder:text-slate-400 outline-none px-2"
           />
 
           {/* Send / Analyse button */}
           <Button
             type="button"
-            disabled={!file || loading}
+            disabled={!canSend}
             onClick={handleSendClick}
             className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs h-8 px-3 shrink-0 gap-1.5 rounded-lg transition-colors disabled:opacity-40"
           >
-            <span>Analyse</span>
+            <span>{file ? "Analyse" : "Send"}</span>
             <Send className="w-3.5 h-3.5" />
           </Button>
         </div>

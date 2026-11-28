@@ -11,6 +11,7 @@ export function FindingsList({
   onExplain,
   explanations = {},
   initialExplanations = {},
+  runId,
 }) {
   const [expandedIds, setExpandedIds] = useState(new Set());
 
@@ -64,7 +65,9 @@ export function FindingsList({
           const firstEvidence = finding.evidence?.[0];
 
           // Lookup explanation state
+          const cacheKey = runId ? `${runId}:${finding.findingId}` : finding.findingId;
           const explanationState =
+            explanations[cacheKey] ||
             explanations[finding.findingId] ||
             (initialExplanations[finding.findingId]
               ? {
