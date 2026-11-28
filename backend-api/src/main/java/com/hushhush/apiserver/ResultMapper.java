@@ -2,10 +2,16 @@ package com.hushhush.apiserver;
 
 import com.hushhush.engine.BuildResult;
 import com.hushhush.engine.BuiltCase;
+import com.hushhush.engine.ConformanceResult;
 import com.hushhush.engine.StepInstance;
 import com.hushhush.engine.TimingResult;
 import com.hushhush.model.CaseRow;
+import com.hushhush.explain.Explainer;
+import com.hushhush.explain.Explanation;
+import com.hushhush.explain.FindingMapper;
 import com.hushhush.model.CaseTiming;
+import com.hushhush.model.Finding;
+import com.hushhush.model.Verdict;
 import com.hushhush.model.IntakeResult;
 import com.hushhush.model.Wait;
 import java.util.*;
@@ -13,7 +19,8 @@ import java.util.*;
 /** Builds the JSON-ready result. Headline numbers are labelled; secondary variants are kept under their own names. */
 final class ResultMapper {
 
-    static Map<String, Object> map(String runId, String sourceName, IntakeResult intake, BuildResult built, TimingResult timing) {
+    static Map<String, Object> map(String runId, String sourceName, IntakeResult intake, BuildResult built, TimingResult timing,
+                                  ConformanceResult conf, List<Finding> confFindings, Explainer explainer) {
         Map<String, CaseTiming> tByCase = new HashMap<>();
         for (CaseTiming t : timing.cases()) tByCase.put(t.caseId(), t);
 
@@ -44,6 +51,8 @@ final class ResultMapper {
             c.put("complexity", row == null ? null : row.complexity());
             c.put("openedAt", row == null ? null : row.openedAt());
             c.put("path", path);
+            Verdict cv = conf.caseVerdicts().get(bc.caseId());
+            c.put("conformanceVerdict", cv);   // null when the case has no Cases row
             c.put("steps", steps);
             if (t != null) {
                 // headline numbers for the judges
@@ -82,7 +91,18 @@ final class ResultMapper {
         out.put("cases", cases);
         out.put("waitStats", timing.stats());
         out.put("findings", timing.findings());
-        out.put("conformance", Map.of("status", "pending", "note", "Conformance flags are not available yet."));
+        // Timing findings stay in the top-level "findings" (unchanged). Conformance has its own object.
+        Map<String, Object> conformance = new LinkedHashMap<>();
+        conformance.put("status", "ok");
+        conformance.put("caseVerdicts", conf.caseVerdicts());
+        conformance.put("findings", confFindings);
+        conformance.put("routeAssessments", conf.routeAssessments());
+        out.put("conformance", conformance);
+        // Deterministic wording for every finding, keyed by findingId. No model is used while uploading.
+        Map<String, Explanation> explanations = new LinkedHashMap<>();
+        for (Finding f : timing.findings()) explanations.put(f.findingId(), explainer.explain(FindingMapper.toInput(runId, sourceName, f)));
+        for (Finding f : confFindings) explanations.put(f.findingId(), explainer.explain(FindingMapper.toInput(runId, sourceName, f)));
+        out.put("explanations", explanations);
         out.put("issues", Map.of("intake", intake.issues(), "pairing", built.issues()));
         return out;
     }
