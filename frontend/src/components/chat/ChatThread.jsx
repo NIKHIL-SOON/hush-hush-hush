@@ -164,6 +164,7 @@ export function ChatThread({
                     {JSON.stringify(msg.rawResponse, null, 2)}
                   </pre>
                 )}
+                {msg.label && <p className="text-xs text-slate-500 border-t border-neutral-100 pt-2">{msg.label}</p>}
               </div>
             </div>
           );

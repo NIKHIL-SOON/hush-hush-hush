@@ -3,7 +3,8 @@ import { ChatThread } from "@/components/chat/ChatThread";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { analyzeWorkbook } from "@/api/analysis";
 import { explainFinding } from "@/api/explain";
-import { answerLocally } from "@/lib/localAnswer";
+import { answerLocally, HELP } from "@/lib/localAnswer";
+import { askAi } from "@/api/ask";
 import { buildAutoReview } from "@/lib/review";
 import { validateWorkbookFile } from "@/lib/fileValidation";
 import { useAnalysis } from "@/context/AnalysisContext";
@@ -195,7 +196,18 @@ export function DiscoverPage() {
       },
     ]);
 
-    const answerText = answerLocally(activeRun.result, question);
+    let answerText = answerLocally(activeRun.result, question);
+    let label = null;
+    if (answerText === HELP) {
+      // Local answers could not handle this question: try the optional AI endpoint, fall back quietly.
+      const ai = await askAi({ runId: activeRun.runId, sourceName: activeRun.sourceName, question });
+      if (ai?.answer) {
+        answerText = ai.answer;
+        label = ai.label;
+      } else if (ai?.notFound) {
+        answerText = `${HELP} (AI answers need a fresh run: upload the workbook again.)`;
+      }
+    }
     setMessages((prev) =>
       prev.map((msg) =>
         msg.id === typingMsgId
@@ -203,6 +215,7 @@ export function DiscoverPage() {
               id: `answer-${Date.now()}`,
               kind: "assistant-answer",
               answerText,
+              label,
               rawResponse: null,
             }
           : msg
