@@ -18,13 +18,13 @@ const NAV_ITEMS = [
 
 export function Sidebar() {
   return (
-    <aside className="w-64 border-r border-neutral-200 bg-white flex flex-col shrink-0 min-h-screen">
+    <aside className="fl-sidebar w-64 border-r border-slate-800 bg-slate-950 flex flex-col shrink-0 min-h-screen">
       {/* Brand header */}
-      <div className="h-16 px-6 border-b border-neutral-200 flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+      <div className="h-16 px-6 border-b border-slate-800 flex items-center gap-3">
+        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center shrink-0">
           <Activity className="w-5 h-5" />
         </div>
-        <span className="font-semibold text-lg text-slate-900 tracking-tight">
+        <span className="font-semibold text-lg text-white tracking-tight">
           FlowLens
         </span>
       </div>
@@ -41,8 +41,8 @@ export function Sidebar() {
                 cn(
                   "flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
                   isActive
-                    ? "bg-blue-50 text-blue-700"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-neutral-100"
+                    ? "bg-blue-600/20 text-white ring-1 ring-blue-500/40"
+                    : "text-slate-400 hover:text-white hover:bg-white/5"
                 )
               }
             >

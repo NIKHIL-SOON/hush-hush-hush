@@ -24,9 +24,9 @@ const VERDICT_COLORS = {
 
 function ChartCard({ title, children }) {
   return (
-    <Card className="bg-white border-neutral-200 shadow-none">
+    <Card className="bg-white border-slate-200 rounded-2xl shadow-sm">
       <CardContent className="p-5">
-        <p className="text-sm font-semibold text-slate-900 mb-3">{title}</p>
+        <p className="text-sm font-semibold text-slate-900 mb-3 flex items-center gap-2"><span className="w-1.5 h-4 rounded-full bg-blue-600" />{title}</p>
         <div className="h-64">{children}</div>
       </CardContent>
     </Card>
@@ -46,7 +46,7 @@ export function FindingsByTypeChart({ groups }) {
             <XAxis dataKey="kind" tick={{ fontSize: 11 }} />
             <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
             <Tooltip />
-            <Bar dataKey="count" fill="#2563eb" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="count" fill="#1d4ed8" radius={[6, 6, 0, 0]} maxBarSize={72} />
           </BarChart>
         </ResponsiveContainer>
       )}

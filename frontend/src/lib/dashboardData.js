@@ -92,3 +92,25 @@ export function buildTransitions(result) {
   const activities = [...new Set(list.flatMap((e) => [e.from, e.to]))].sort((a, b) => avgPos(a) - avgPos(b));
   return { edges: list, activities };
 }
+
+/** Slowest handoffs: highest average wait between two different steps, ignoring transitions seen in fewer than minCount cases. */
+export function topBottlenecks(result, n = 3, minCount = 5) {
+  return buildTransitions(result)
+    .edges.filter((e) => e.from !== e.to && e.count >= minCount)
+    .sort((a, b) => b.avg - a.avg)
+    .slice(0, n);
+}
+
+function csvCell(v) {
+  let s = v == null ? "" : String(v);
+  // keep spreadsheet apps from running cells that start like formulas
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+/** Findings as CSV text (case, activity, finding type, verdict), with a UTF-8 BOM so Excel reads it correctly. */
+export function findingsToCsv(findings) {
+  const rows = [["Case", "Activity", "Finding type", "Verdict"]];
+  for (const f of findings) rows.push([f.caseId, f.activity, f.kind || f.stage, f.verdict]);
+  return "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}

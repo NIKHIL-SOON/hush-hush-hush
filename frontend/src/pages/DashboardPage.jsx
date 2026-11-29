@@ -1,11 +1,13 @@
 import React, { Suspense, lazy, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { Download } from "lucide-react";
 import { useAnalysis } from "@/context/AnalysisContext";
 import { Button } from "@/components/ui/button";
 import { StatCards } from "@/components/dashboard/StatCards";
 import { FindingsByTypeChart, VerdictDonut } from "@/components/dashboard/Charts";
 import { FindingsTab } from "@/components/dashboard/FindingsTab";
-import { allFindings, findingsByKind, verdictCounts } from "@/lib/dashboardData";
+import { Bottlenecks } from "@/components/dashboard/Bottlenecks";
+import { allFindings, findingsByKind, findingsToCsv, topBottlenecks, verdictCounts } from "@/lib/dashboardData";
 
 const ProcessMap = lazy(() => import("@/components/dashboard/ProcessMap"));
 
@@ -39,6 +41,19 @@ export function DashboardPage() {
   const findings = useMemo(() => allFindings(result), [result]);
   const groups = useMemo(() => findingsByKind(findings), [findings]);
   const counts = useMemo(() => verdictCounts(result), [result]);
+  const bottlenecks = useMemo(() => topBottlenecks(result), [result]);
+
+  const downloadReport = () => {
+    const blob = new Blob([findingsToCsv(findings)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(run.fileName || "report").replace(/\.xlsx$/i, "")}-findings.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   if (!result) {
     return (
@@ -53,29 +68,38 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto w-full px-6 py-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Dashboard</h1>
-          <p className="text-xs text-slate-400">
-            {run.fileName} · Run {result.runId?.slice(0, 12)}
-          </p>
+    <div className="w-full">
+      <div className="fl-dhead bg-gradient-to-r from-slate-950 via-indigo-950 to-blue-900 text-white">
+        <div className="max-w-6xl mx-auto px-6 py-7 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-200">Process review</p>
+            <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+            <p className="text-xs text-blue-200/80 mt-1">
+              {run.fileName} · Run {result.runId?.slice(0, 12)}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button onClick={downloadReport} variant="outline" size="sm" className="bg-white/10 border-white/25 text-white hover:bg-white/20 hover:text-white gap-1.5">
+              <Download className="w-3.5 h-3.5" /> Download report
+            </Button>
+            <Button asChild variant="outline" size="sm" className="bg-white/10 border-white/25 text-white hover:bg-white/20 hover:text-white">
+              <Link to="/discover">Back to Discover</Link>
+            </Button>
+          </div>
         </div>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/discover">Back to Discover</Link>
-        </Button>
       </div>
 
+      <div className="max-w-6xl mx-auto px-6 py-6 space-y-6">
       <StatCards result={result} findingsCount={findings.length} />
 
-      <div className="flex gap-1 border-b border-neutral-200">
+      <div className="inline-flex gap-1 p-1 rounded-xl bg-slate-100">
         {TABS.map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 ${
-              tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"
+            className={`px-4 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+              tab === t ? "bg-white text-blue-800 shadow-sm" : "text-slate-500 hover:text-slate-800"
             }`}
           >
             {t}
@@ -84,9 +108,12 @@ export function DashboardPage() {
       </div>
 
       {tab === "Overview" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <FindingsByTypeChart groups={groups} />
-          <VerdictDonut counts={counts} />
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <FindingsByTypeChart groups={groups} />
+            <VerdictDonut counts={counts} />
+          </div>
+          <Bottlenecks items={bottlenecks} />
         </div>
       )}
       {tab === "Findings" && <FindingsTab groups={groups} result={result} />}
@@ -97,6 +124,7 @@ export function DashboardPage() {
           </Suspense>
         </MapBoundary>
       )}
+      </div>
     </div>
   );
 }
