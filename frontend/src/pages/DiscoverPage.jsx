@@ -3,20 +3,33 @@ import { ChatThread } from "@/components/chat/ChatThread";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { analyzeWorkbook } from "@/api/analysis";
 import { explainFinding } from "@/api/explain";
-import { askQuestion } from "@/api/query";
+import { answerLocally } from "@/lib/localAnswer";
 import { buildAutoReview } from "@/lib/review";
 import { validateWorkbookFile } from "@/lib/fileValidation";
+import { useAnalysis } from "@/context/AnalysisContext";
+import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
+
+const WELCOME = [{ id: "welcome", kind: "assistant-welcome" }];
+
+function restoredMessages(run) {
+  if (!run?.result) return WELCOME;
+  return [
+    {
+      id: "restored-review",
+      kind: "assistant-review",
+      result: run.result,
+      review: buildAutoReview(run.result),
+    },
+  ];
+}
 
 export function DiscoverPage() {
-  const [messages, setMessages] = useState([
-    {
-      id: "welcome",
-      kind: "assistant-welcome",
-    },
-  ]);
+  const { run, setRun, clearRun } = useAnalysis();
+  const [messages, setMessages] = useState(() => restoredMessages(run));
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [lastRun, setLastRun] = useState(null);
+  const lastRun = run?.result ? { runId: run.result.runId, sourceName: run.result.sourceName, result: run.result } : null;
   const [explanations, setExplanations] = useState({});
 
   const hiddenInputRef = useRef(null);
@@ -85,6 +98,16 @@ export function DiscoverPage() {
     // Clear composer attached file
     setFile(null);
 
+    const slowTimer = setTimeout(() => {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === typingMsgId
+            ? { ...msg, label: "Waking the analysis server. This can take up to a minute on first use..." }
+            : msg
+        )
+      );
+    }, 6000);
+
     try {
       const data = await analyzeWorkbook(targetFile);
       const review = buildAutoReview(data);
@@ -92,8 +115,9 @@ export function DiscoverPage() {
       const runInfo = {
         runId: data.runId,
         sourceName: data.sourceName,
+        result: data,
       };
-      setLastRun(runInfo);
+      setRun(data, targetFile.name);
 
       setMessages((prev) =>
         prev.map((msg) =>
@@ -127,6 +151,7 @@ export function DiscoverPage() {
       );
       return null;
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
     }
   };
@@ -170,56 +195,19 @@ export function DiscoverPage() {
       },
     ]);
 
-    try {
-      const response = await askQuestion({
-        runId: activeRun.runId,
-        sourceName: activeRun.sourceName,
-        question,
-      });
-
-      const answerText =
-        (typeof response?.answer === "string" && response.answer.trim()) ||
-        (typeof response?.summary === "string" && response.summary.trim()) ||
-        (typeof response?.text === "string" && response.text.trim()) ||
-        "";
-
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === typingMsgId
-            ? {
-                id: `answer-${Date.now()}`,
-                kind: "assistant-answer",
-                answerText,
-                rawResponse: response,
-              }
-            : msg
-        )
-      );
-    } catch (err) {
-      const isNotConnected =
-        err?.status === 404 ||
-        err?.status === 405 ||
-        err?.code === "HTTP_404" ||
-        err?.code === "HTTP_405" ||
-        err?.name === "TypeError" ||
-        !err?.code;
-
-      const errorMessage = isNotConnected
-        ? "The question service isn't connected yet. Your question stays here and will work as soon as the backend wires it up."
-        : `${err?.code ? `${err.code}: ` : ""}${err?.message || "An error occurred."}`;
-
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === typingMsgId
-            ? {
-                id: `info-${Date.now()}`,
-                kind: "assistant-info",
-                message: errorMessage,
-              }
-            : msg
-        )
-      );
-    }
+    const answerText = answerLocally(activeRun.result, question);
+    setMessages((prev) =>
+      prev.map((msg) =>
+        msg.id === typingMsgId
+          ? {
+              id: `answer-${Date.now()}`,
+              kind: "assistant-answer",
+              answerText,
+              rawResponse: null,
+            }
+          : msg
+      )
+    );
   };
 
   const handleComposerSend = async ({ file: targetFile, text: questionText }) => {
@@ -298,8 +286,23 @@ export function DiscoverPage() {
     }
   };
 
+  const handleNewAnalysis = () => {
+    clearRun();
+    setMessages(WELCOME);
+    setFile(null);
+    setExplanations({});
+  };
+
   return (
     <div className="flex flex-col h-screen max-h-screen">
+      {run?.result && (
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2 border-b border-neutral-200 bg-white">
+          <p className="text-xs text-slate-500 truncate">Current analysis: {run.fileName}</p>
+          <Button variant="outline" size="sm" onClick={handleNewAnalysis} disabled={loading} className="gap-1.5 text-xs">
+            <Plus className="w-3.5 h-3.5" /> New analysis
+          </Button>
+        </div>
+      )}
       {/* Hidden global input for drag-and-drop / welcome clicks */}
       <input
         ref={hiddenInputRef}
