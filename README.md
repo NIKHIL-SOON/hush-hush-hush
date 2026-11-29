@@ -4,8 +4,6 @@ INNOVEDAM 2026, problem statement PS-03 "The Unwritten Process". Upload a workfl
 
 ## Live demo
 - App: https://frontend-w1d6.vercel.app (open /discover, upload one of the four PS03 sample workbooks)
-- API: https://hush-hush-hush.onrender.com (free instance: the first request after idle can take up to a minute; GET /health wakes it)
-- Repo: https://github.com/Qwerty-2308/hush-hush-hush
 
 ## What FlowLens shows
 - Landing page, then Discover (upload and chat) and Dashboard.
