@@ -3,7 +3,7 @@ import { ChatThread } from "@/components/chat/ChatThread";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { analyzeWorkbook } from "@/api/analysis";
 import { explainFinding } from "@/api/explain";
-import { askQuestion } from "@/api/query";
+import { answerLocally } from "@/lib/localAnswer";
 import { buildAutoReview } from "@/lib/review";
 import { validateWorkbookFile } from "@/lib/fileValidation";
 import { useAnalysis } from "@/context/AnalysisContext";
@@ -29,9 +29,7 @@ export function DiscoverPage() {
   const [messages, setMessages] = useState(() => restoredMessages(run));
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
-  const lastRun = run?.result
-    ? { runId: run.result.runId, sourceName: run.result.sourceName }
-    : null;
+  const lastRun = run?.result ? { runId: run.result.runId, sourceName: run.result.sourceName, result: run.result } : null;
   const [explanations, setExplanations] = useState({});
 
   const hiddenInputRef = useRef(null);
@@ -100,6 +98,16 @@ export function DiscoverPage() {
     // Clear composer attached file
     setFile(null);
 
+    const slowTimer = setTimeout(() => {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === typingMsgId
+            ? { ...msg, label: "Waking the analysis server. This can take up to a minute on first use..." }
+            : msg
+        )
+      );
+    }, 6000);
+
     try {
       const data = await analyzeWorkbook(targetFile);
       const review = buildAutoReview(data);
@@ -107,6 +115,7 @@ export function DiscoverPage() {
       const runInfo = {
         runId: data.runId,
         sourceName: data.sourceName,
+        result: data,
       };
       setRun(data, targetFile.name);
 
@@ -142,6 +151,7 @@ export function DiscoverPage() {
       );
       return null;
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
     }
   };
@@ -185,56 +195,19 @@ export function DiscoverPage() {
       },
     ]);
 
-    try {
-      const response = await askQuestion({
-        runId: activeRun.runId,
-        sourceName: activeRun.sourceName,
-        question,
-      });
-
-      const answerText =
-        (typeof response?.answer === "string" && response.answer.trim()) ||
-        (typeof response?.summary === "string" && response.summary.trim()) ||
-        (typeof response?.text === "string" && response.text.trim()) ||
-        "";
-
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === typingMsgId
-            ? {
-                id: `answer-${Date.now()}`,
-                kind: "assistant-answer",
-                answerText,
-                rawResponse: response,
-              }
-            : msg
-        )
-      );
-    } catch (err) {
-      const isNotConnected =
-        err?.status === 404 ||
-        err?.status === 405 ||
-        err?.code === "HTTP_404" ||
-        err?.code === "HTTP_405" ||
-        err?.name === "TypeError" ||
-        !err?.code;
-
-      const errorMessage = isNotConnected
-        ? "The question service isn't connected yet. Your question stays here and will work as soon as the backend wires it up."
-        : `${err?.code ? `${err.code}: ` : ""}${err?.message || "An error occurred."}`;
-
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === typingMsgId
-            ? {
-                id: `info-${Date.now()}`,
-                kind: "assistant-info",
-                message: errorMessage,
-              }
-            : msg
-        )
-      );
-    }
+    const answerText = answerLocally(activeRun.result, question);
+    setMessages((prev) =>
+      prev.map((msg) =>
+        msg.id === typingMsgId
+          ? {
+              id: `answer-${Date.now()}`,
+              kind: "assistant-answer",
+              answerText,
+              rawResponse: null,
+            }
+          : msg
+      )
+    );
   };
 
   const handleComposerSend = async ({ file: targetFile, text: questionText }) => {

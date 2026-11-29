@@ -114,3 +114,42 @@ export function findingsToCsv(findings) {
   for (const f of findings) rows.push([f.caseId, f.activity, f.kind || f.stage, f.verdict]);
   return "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
+
+function allLaterWaits(result) {
+  const out = [];
+  for (const c of result?.cases || []) {
+    for (const w of c.waits || []) if (!w.firstWait && typeof w.minutes === "number") out.push(w.minutes);
+  }
+  return out;
+}
+
+/** Estimate only: if the slowest handoff took as long as the typical handoff (median of all later waits),
+ *  each affected case would finish sooner by (avg wait - typical wait). Not a causal claim. */
+export function potentialImprovement(result) {
+  const top = topBottlenecks(result, 1)[0];
+  const target = median(allLaterWaits(result));
+  if (!top || target == null || top.avg <= target) return null;
+  const savePerCase = top.avg - target;
+  const { elapsedMedian } = timingStats(result);
+  return {
+    from: top.from,
+    to: top.to,
+    count: top.count,
+    avg: top.avg,
+    target,
+    savePerCase,
+    totalMinutes: savePerCase * top.count,
+    pctOfElapsed: elapsedMedian ? Math.round((savePerCase / elapsedMedian) * 100) : null,
+  };
+}
+
+/** Completed cases on an approved alternative route that conform, compared with completed standard-route cases that conform. */
+export function routeComparison(result) {
+  const cases = (result?.cases || []).filter(
+    (c) => c.conformanceVerdict === "CONFORMS" && c.completedCase !== false && typeof c.elapsedMinutes === "number"
+  );
+  const alt = cases.filter((c) => c.routeAuthorization && c.routeAuthorization !== "Standard").map((c) => c.elapsedMinutes);
+  const std = cases.filter((c) => c.routeAuthorization === "Standard").map((c) => c.elapsedMinutes);
+  if (alt.length < 3 || std.length < 3) return null;
+  return { altCount: alt.length, stdCount: std.length, altMedian: median(alt), stdMedian: median(std) };
+}

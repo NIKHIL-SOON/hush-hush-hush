@@ -7,7 +7,9 @@ import { StatCards } from "@/components/dashboard/StatCards";
 import { FindingsByTypeChart, VerdictDonut } from "@/components/dashboard/Charts";
 import { FindingsTab } from "@/components/dashboard/FindingsTab";
 import { Bottlenecks } from "@/components/dashboard/Bottlenecks";
-import { allFindings, findingsByKind, findingsToCsv, topBottlenecks, verdictCounts } from "@/lib/dashboardData";
+import { Improvements } from "@/components/dashboard/Improvements";
+import { VerdictLegend } from "@/components/dashboard/VerdictLegend";
+import { allFindings, findingsByKind, findingsToCsv, potentialImprovement, routeComparison, topBottlenecks, verdictCounts } from "@/lib/dashboardData";
 
 const ProcessMap = lazy(() => import("@/components/dashboard/ProcessMap"));
 
@@ -42,6 +44,8 @@ export function DashboardPage() {
   const groups = useMemo(() => findingsByKind(findings), [findings]);
   const counts = useMemo(() => verdictCounts(result), [result]);
   const bottlenecks = useMemo(() => topBottlenecks(result), [result]);
+  const improvement = useMemo(() => potentialImprovement(result), [result]);
+  const routes = useMemo(() => routeComparison(result), [result]);
 
   const downloadReport = () => {
     const blob = new Blob([findingsToCsv(findings)], { type: "text/csv;charset=utf-8" });
@@ -114,9 +118,16 @@ export function DashboardPage() {
             <VerdictDonut counts={counts} />
           </div>
           <Bottlenecks items={bottlenecks} />
+          <Improvements improvement={improvement} routes={routes} />
+          <VerdictLegend />
         </div>
       )}
-      {tab === "Findings" && <FindingsTab groups={groups} result={result} />}
+      {tab === "Findings" && (
+        <div className="space-y-4">
+          <VerdictLegend />
+          <FindingsTab groups={groups} result={result} />
+        </div>
+      )}
       {tab === "Process map" && (
         <MapBoundary>
           <Suspense fallback={<p className="text-sm text-slate-500 animate-pulse">Loading process map...</p>}>
