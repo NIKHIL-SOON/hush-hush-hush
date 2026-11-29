@@ -8,7 +8,7 @@ import {
   verdictCounts,
 } from "@/lib/dashboardData";
 
-const HELP =
+export const HELP =
   "I answer from this workbook's analysis, with no outside service. Try: \"top bottleneck\", \"longest wait\", \"how long do cases take\", \"how many deviations\", \"repeated steps\", \"open cases\", \"approved route\", \"what could we improve\", or a case id like C017.";
 
 function caseAnswer(result, id) {
@@ -38,7 +38,7 @@ export function answerLocally(result, question) {
   const { elapsedMedian, longest } = timingStats(result);
   const total = result.waitStats?.totalCases ?? (result.cases || []).length;
 
-  if (/improv|optimi|save|faster|speed|recommend|what should|what could/.test(q)) {
+  if (/improv|optimi|save|faster|speed|recommend|what should|what could|what if|what would|would happen|if we |remove|eliminate|skip the/.test(q)) {
     const imp = potentialImprovement(result);
     const rc = routeComparison(result);
     const lines = [];
